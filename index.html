@@ -279,6 +279,94 @@
     }
 
     #clear-done:hover { color: #e74c3c; }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    #search-input {
+      flex: 1;
+      padding: 10px 14px;
+      font-size: 14px;
+      border: 2px solid #e2e2e2;
+      border-radius: 8px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #search-input:focus {
+      border-color: #667eea;
+    }
+
+    .tag-input {
+      padding: 10px 8px;
+      font-size: 13px;
+      border: 2px solid #e2e2e2;
+      border-radius: 8px;
+      outline: none;
+      color: #666;
+      font-family: inherit;
+      transition: border-color 0.2s;
+      min-width: 100px;
+    }
+
+    .tag-input:focus {
+      border-color: #667eea;
+    }
+
+    .todo-tag {
+      font-size: 11px;
+      border-radius: 8px;
+      padding: 2px 6px;
+      flex-shrink: 0;
+      background: #eef2ff;
+      color: #5b6abf;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.2s;
+    }
+
+    .todo-tag:hover {
+      background: #dfe6ff;
+    }
+
+    .tag-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+
+    .tag-filter-label {
+      font-size: 12px;
+      color: #999;
+    }
+
+    .tag-chip {
+      padding: 4px 10px;
+      font-size: 12px;
+      border: 1px solid #ddd;
+      border-radius: 12px;
+      background: #fff;
+      color: #666;
+      cursor: pointer;
+      transition: all 0.2s;
+      user-select: none;
+    }
+
+    .tag-chip:hover {
+      border-color: #667eea;
+      color: #667eea;
+    }
+
+    .tag-chip.active {
+      background: #667eea;
+      border-color: #667eea;
+      color: #fff;
+    }
   </style>
 </head>
 <body>
@@ -288,6 +376,7 @@
 
     <div class="input-row">
       <input type="text" id="todo-input" placeholder="输入待办事项，按回车添加" maxlength="100">
+      <input type="text" id="tag-input" class="tag-input" placeholder="标签(逗号分隔)" title="多个标签用逗号或中文逗号分隔">
       <select id="priority-input" title="设置优先级">
         <option value="high">高</option>
         <option value="medium" selected>中</option>
@@ -302,11 +391,19 @@
       <button id="reminder-close" title="关闭">×</button>
     </div>
 
+    <div class="search-row">
+      <input type="text" id="search-input" placeholder="搜索待办内容或标签...">
+    </div>
+
     <div class="filter-bar">
       <button class="filter-btn active" data-filter="all">全部</button>
       <button class="filter-btn" data-filter="active">进行中</button>
       <button class="filter-btn" data-filter="done">已完成</button>
       <button class="filter-btn" id="sort-btn" title="点击切换排序方式">排序：手动</button>
+    </div>
+
+    <div class="tag-filter-bar" id="tag-filter-bar">
+      <span class="tag-filter-label">标签：</span>
     </div>
 
     <ul id="todo-list"></ul>
@@ -325,14 +422,19 @@
     let draggedTodo = null;
     // 排序方式：manual=手动拖拽排序，priority=按优先级排序
     let sortMode = localStorage.getItem("simple-todos-sort") || "manual";
+    // 搜索关键字与标签筛选
+    let searchKeyword = "";
+    let activeTags = [];
 
     // 优先级定义：值、中文名、权重（越小越靠前）、循环顺序
     const PRIORITY_CYCLE = ["high", "medium", "low"];
     const PRIORITY_LABEL = { high: "高", medium: "中", low: "低" };
 
     const input = document.getElementById("todo-input");
+    const tagInput = document.getElementById("tag-input");
     const priorityInput = document.getElementById("priority-input");
     const deadlineInput = document.getElementById("deadline-input");
+    const searchInput = document.getElementById("search-input");
     const list = document.getElementById("todo-list");
     const count = document.getElementById("count");
     const dateLine = document.getElementById("date-line");
@@ -373,10 +475,39 @@
       updateReminder();
     });
 
+    // 收集所有待办中出现过的标签（去重，按首次出现顺序）
+    function getAllTags() {
+      const tagSet = new Set();
+      todos.forEach(function (t) {
+        if (t.tags && t.tags.length) {
+          t.tags.forEach(function (tag) { tagSet.add(tag); });
+        }
+      });
+      return Array.from(tagSet);
+    }
+
     function getFiltered() {
       let items = todos;
-      if (currentFilter === "active") items = todos.filter(function (t) { return !t.done; });
-      if (currentFilter === "done") items = todos.filter(function (t) { return t.done; });
+      if (currentFilter === "active") items = items.filter(function (t) { return !t.done; });
+      if (currentFilter === "done") items = items.filter(function (t) { return t.done; });
+
+      // 搜索过滤：匹配待办文本或标签
+      if (searchKeyword) {
+        const kw = searchKeyword.toLowerCase();
+        items = items.filter(function (t) {
+          if (t.text.toLowerCase().indexOf(kw) !== -1) return true;
+          if (t.tags && t.tags.some(function (tag) { return tag.toLowerCase().indexOf(kw) !== -1; })) return true;
+          return false;
+        });
+      }
+
+      // 标签筛选：需包含所有已选标签
+      if (activeTags.length > 0) {
+        items = items.filter(function (t) {
+          return t.tags && activeTags.every(function (tag) { return t.tags.indexOf(tag) !== -1; });
+        });
+      }
+
       if (sortMode === "priority") {
         items = items.slice().sort(function (a, b) {
           return PRIORITY_CYCLE.indexOf(a.priority || "medium") -
@@ -386,8 +517,40 @@
       return items;
     }
 
+    // 渲染标签筛选栏：列出所有出现过的标签，点击切换筛选状态
+    function renderTagFilter() {
+      const bar = document.getElementById("tag-filter-bar");
+      bar.innerHTML = '<span class="tag-filter-label">标签：</span>';
+      const allTags = getAllTags();
+      // 清理已不存在的已选标签，避免筛选结果为空
+      activeTags = activeTags.filter(function (tag) { return allTags.indexOf(tag) !== -1; });
+      if (allTags.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "tag-filter-label";
+        empty.textContent = "暂无标签";
+        bar.appendChild(empty);
+        return;
+      }
+      allTags.forEach(function (tag) {
+        const chip = document.createElement("span");
+        chip.className = "tag-chip" + (activeTags.indexOf(tag) !== -1 ? " active" : "");
+        chip.textContent = tag;
+        chip.title = "点击筛选此标签";
+        chip.addEventListener("click", function () {
+          if (activeTags.indexOf(tag) !== -1) {
+            activeTags = activeTags.filter(function (t) { return t !== tag; });
+          } else {
+            activeTags.push(tag);
+          }
+          render();
+        });
+        bar.appendChild(chip);
+      });
+    }
+
     function render() {
       updateReminder();
+      renderTagFilter();
       const doneCount = todos.filter(function (t) { return t.done; }).length;
       count.textContent = "共 " + todos.length + " 项，未完成 " + (todos.length - doneCount) + " 项";
 
@@ -521,6 +684,32 @@
         });
         li.appendChild(priorityTag);
 
+        // 标签徽章：点击可切换该标签的筛选，双击可从当前待办移除该标签
+        if (todo.tags && todo.tags.length) {
+          todo.tags.forEach(function (tag) {
+            const tagBadge = document.createElement("span");
+            tagBadge.className = "todo-tag";
+            tagBadge.textContent = tag;
+            tagBadge.title = "点击按此标签筛选，双击移除";
+            tagBadge.addEventListener("click", function () {
+              if (activeTags.indexOf(tag) !== -1) {
+                activeTags = activeTags.filter(function (t) { return t !== tag; });
+              } else {
+                activeTags.push(tag);
+              }
+              render();
+            });
+            tagBadge.addEventListener("dblclick", function (e) {
+              e.stopPropagation();
+              todo.tags = todo.tags.filter(function (t) { return t !== tag; });
+              if (todo.tags.length === 0) delete todo.tags;
+              save();
+              render();
+            });
+            li.appendChild(tagBadge);
+          });
+        }
+
         if (todo.deadline) {
           const deadlineTag = document.createElement("span");
           deadlineTag.className = "todo-deadline" + (isOverdue(todo) ? " overdue" : "");
@@ -539,8 +728,14 @@
       if (deadlineInput.value) {
         todo.deadline = deadlineInput.value;
       }
+      const tagStr = tagInput.value.trim();
+      if (tagStr) {
+        const tags = tagStr.split(/[,，]/).map(function (t) { return t.trim(); }).filter(function (t) { return t; });
+        if (tags.length) todo.tags = tags;
+      }
       todos.unshift(todo);
       input.value = "";
+      tagInput.value = "";
       deadlineInput.value = "";
       save();
       render();
@@ -550,6 +745,12 @@
     document.getElementById("add-btn").addEventListener("click", addTodo);
     input.addEventListener("keydown", function (e) {
       if (e.key === "Enter") addTodo();
+    });
+
+    // 搜索框：实时过滤（同时匹配待办文本与标签）
+    searchInput.addEventListener("input", function () {
+      searchKeyword = searchInput.value.trim();
+      render();
     });
 
     document.querySelectorAll(".filter-btn").forEach(function (btn) {
