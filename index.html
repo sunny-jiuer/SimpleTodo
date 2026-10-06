@@ -46,6 +46,7 @@
 
     #todo-input {
       flex: 1;
+      min-width: 0;
       padding: 10px 14px;
       font-size: 15px;
       border: 2px solid #e2e2e2;
@@ -55,6 +56,21 @@
     }
 
     #todo-input:focus {
+      border-color: #667eea;
+    }
+
+    #deadline-input {
+      padding: 10px 8px;
+      font-size: 13px;
+      border: 2px solid #e2e2e2;
+      border-radius: 8px;
+      outline: none;
+      color: #666;
+      font-family: inherit;
+      transition: border-color 0.2s;
+    }
+
+    #deadline-input:focus {
       border-color: #667eea;
     }
 
@@ -130,6 +146,15 @@
       color: #aaa;
     }
 
+    .todo-deadline {
+      font-size: 12px;
+      color: #999;
+      background: #f5f5f7;
+      border-radius: 10px;
+      padding: 2px 8px;
+      flex-shrink: 0;
+    }
+
     .edit-input {
       flex: 1;
       padding: 6px 10px;
@@ -189,6 +214,7 @@
 
     <div class="input-row">
       <input type="text" id="todo-input" placeholder="输入待办事项，按回车添加" maxlength="100">
+      <input type="datetime-local" id="deadline-input" title="设置截止时间（可选）">
       <button class="btn" id="add-btn">添加</button>
     </div>
 
@@ -213,6 +239,7 @@
     let currentFilter = "all";
 
     const input = document.getElementById("todo-input");
+    const deadlineInput = document.getElementById("deadline-input");
     const list = document.getElementById("todo-list");
     const count = document.getElementById("count");
     const dateLine = document.getElementById("date-line");
@@ -313,6 +340,12 @@
 
         li.appendChild(checkbox);
         li.appendChild(span);
+        if (todo.deadline) {
+          const deadlineTag = document.createElement("span");
+          deadlineTag.className = "todo-deadline";
+          deadlineTag.textContent = "截止 " + todo.deadline.replace("T", " ");
+          li.appendChild(deadlineTag);
+        }
         li.appendChild(del);
         list.appendChild(li);
       });
@@ -321,8 +354,13 @@
     function addTodo() {
       const text = input.value.trim();
       if (!text) return;
-      todos.unshift({ text: text, done: false });
+      const todo = { text: text, done: false };
+      if (deadlineInput.value) {
+        todo.deadline = deadlineInput.value;
+      }
+      todos.unshift(todo);
       input.value = "";
+      deadlineInput.value = "";
       save();
       render();
       input.focus();
