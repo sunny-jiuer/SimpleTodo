@@ -74,6 +74,23 @@
       border-color: #667eea;
     }
 
+    #priority-input {
+      padding: 10px 6px;
+      font-size: 13px;
+      border: 2px solid #e2e2e2;
+      border-radius: 8px;
+      outline: none;
+      color: #666;
+      font-family: inherit;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    #priority-input:focus {
+      border-color: #667eea;
+    }
+
     .btn {
       padding: 10px 18px;
       font-size: 15px;
@@ -122,7 +139,33 @@
       gap: 10px;
       padding: 12px 6px;
       border-bottom: 1px solid #f0f0f0;
+      cursor: grab;
     }
+
+    .todo-item.dragging {
+      opacity: 0.4;
+    }
+
+    .todo-item.drag-over {
+      border-top: 2px solid #667eea;
+    }
+
+    .todo-item.no-drag { cursor: default; }
+
+    .todo-priority {
+      font-size: 12px;
+      border-radius: 10px;
+      padding: 2px 8px;
+      flex-shrink: 0;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .todo-priority.high { color: #e74c3c; background: #fdecea; }
+    .todo-priority.medium { color: #e67e22; background: #fef5e7; }
+    .todo-priority.low { color: #7f8c8d; background: #f0f3f4; }
+
+    #sort-btn { margin-left: auto; }
 
     .todo-item:last-child { border-bottom: none; }
 
@@ -245,6 +288,11 @@
 
     <div class="input-row">
       <input type="text" id="todo-input" placeholder="输入待办事项，按回车添加" maxlength="100">
+      <select id="priority-input" title="设置优先级">
+        <option value="high">高</option>
+        <option value="medium" selected>中</option>
+        <option value="low">低</option>
+      </select>
       <input type="datetime-local" id="deadline-input" title="设置截止时间（可选）">
       <button class="btn" id="add-btn">添加</button>
     </div>
@@ -258,6 +306,7 @@
       <button class="filter-btn active" data-filter="all">全部</button>
       <button class="filter-btn" data-filter="active">进行中</button>
       <button class="filter-btn" data-filter="done">已完成</button>
+      <button class="filter-btn" id="sort-btn" title="点击切换排序方式">排序：手动</button>
     </div>
 
     <ul id="todo-list"></ul>
@@ -273,8 +322,16 @@
 
     let todos = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     let currentFilter = "all";
+    let draggedTodo = null;
+    // 排序方式：manual=手动拖拽排序，priority=按优先级排序
+    let sortMode = localStorage.getItem("simple-todos-sort") || "manual";
+
+    // 优先级定义：值、中文名、权重（越小越靠前）、循环顺序
+    const PRIORITY_CYCLE = ["high", "medium", "low"];
+    const PRIORITY_LABEL = { high: "高", medium: "中", low: "低" };
 
     const input = document.getElementById("todo-input");
+    const priorityInput = document.getElementById("priority-input");
     const deadlineInput = document.getElementById("deadline-input");
     const list = document.getElementById("todo-list");
     const count = document.getElementById("count");
@@ -317,9 +374,16 @@
     });
 
     function getFiltered() {
-      if (currentFilter === "active") return todos.filter(function (t) { return !t.done; });
-      if (currentFilter === "done") return todos.filter(function (t) { return t.done; });
-      return todos;
+      let items = todos;
+      if (currentFilter === "active") items = todos.filter(function (t) { return !t.done; });
+      if (currentFilter === "done") items = todos.filter(function (t) { return t.done; });
+      if (sortMode === "priority") {
+        items = items.slice().sort(function (a, b) {
+          return PRIORITY_CYCLE.indexOf(a.priority || "medium") -
+                 PRIORITY_CYCLE.indexOf(b.priority || "medium");
+        });
+      }
+      return items;
     }
 
     function render() {
@@ -340,7 +404,47 @@
 
       items.forEach(function (todo) {
         const li = document.createElement("li");
-        li.className = "todo-item" + (todo.done ? " done" : "");
+        // 优先级排序模式下顺序由优先级决定，禁用拖拽
+        li.className = "todo-item" + (todo.done ? " done" : "") + (sortMode === "priority" ? " no-drag" : "");
+        li.draggable = sortMode === "manual";
+
+        li.addEventListener("dragstart", function (e) {
+          draggedTodo = todo;
+          li.classList.add("dragging");
+          e.dataTransfer.effectAllowed = "move";
+        });
+
+        li.addEventListener("dragend", function () {
+          draggedTodo = null;
+          li.classList.remove("dragging");
+          document.querySelectorAll(".drag-over").forEach(function (el) {
+            el.classList.remove("drag-over");
+          });
+        });
+
+        li.addEventListener("dragover", function (e) {
+          if (!draggedTodo || draggedTodo === todo) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          li.classList.add("drag-over");
+        });
+
+        li.addEventListener("dragleave", function () {
+          li.classList.remove("drag-over");
+        });
+
+        li.addEventListener("drop", function (e) {
+          e.preventDefault();
+          li.classList.remove("drag-over");
+          if (!draggedTodo || draggedTodo === todo) return;
+          const fromIndex = todos.indexOf(draggedTodo);
+          const toIndex = todos.indexOf(todo);
+          if (fromIndex === -1 || toIndex === -1) return;
+          todos.splice(fromIndex, 1);
+          todos.splice(todos.indexOf(todo), 0, draggedTodo);
+          save();
+          render();
+        });
 
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
@@ -402,6 +506,21 @@
 
         li.appendChild(checkbox);
         li.appendChild(span);
+
+        // 优先级标签：点击可在 高→中→低 之间循环切换
+        const priorityTag = document.createElement("span");
+        const curPriority = todo.priority || "medium";
+        priorityTag.className = "todo-priority " + curPriority;
+        priorityTag.textContent = PRIORITY_LABEL[curPriority];
+        priorityTag.title = "点击切换优先级";
+        priorityTag.addEventListener("click", function () {
+          const next = PRIORITY_CYCLE[(PRIORITY_CYCLE.indexOf(curPriority) + 1) % PRIORITY_CYCLE.length];
+          todo.priority = next;
+          save();
+          render();
+        });
+        li.appendChild(priorityTag);
+
         if (todo.deadline) {
           const deadlineTag = document.createElement("span");
           deadlineTag.className = "todo-deadline" + (isOverdue(todo) ? " overdue" : "");
@@ -416,7 +535,7 @@
     function addTodo() {
       const text = input.value.trim();
       if (!text) return;
-      const todo = { text: text, done: false };
+      const todo = { text: text, done: false, priority: priorityInput.value };
       if (deadlineInput.value) {
         todo.deadline = deadlineInput.value;
       }
@@ -453,6 +572,21 @@
       render();
     });
 
+    const sortBtn = document.getElementById("sort-btn");
+
+    function updateSortBtn() {
+      sortBtn.textContent = sortMode === "manual" ? "排序：手动" : "排序：优先级";
+      sortBtn.classList.toggle("active", sortMode === "priority");
+    }
+
+    sortBtn.addEventListener("click", function () {
+      sortMode = sortMode === "manual" ? "priority" : "manual";
+      localStorage.setItem("simple-todos-sort", sortMode);
+      updateSortBtn();
+      render();
+    });
+
+    updateSortBtn();
     render();
     // 每 30 秒检查一次过期状态，提醒与标红随时间自动更新
     setInterval(render, 30000);
