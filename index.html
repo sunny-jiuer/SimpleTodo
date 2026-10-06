@@ -279,6 +279,22 @@
     }
 
     #clear-done:hover { color: #e74c3c; }
+
+    .footer-actions {
+      display: flex;
+      gap: 12px;
+    }
+
+    .footer-btn {
+      border: none;
+      background: none;
+      color: #999;
+      font-size: 13px;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+
+    .footer-btn:hover { color: #667eea; }
   </style>
 </head>
 <body>
@@ -313,7 +329,11 @@
 
     <div class="footer">
       <span id="count">共 0 项，未完成 0 项</span>
-      <button id="clear-done">清除已完成</button>
+      <div class="footer-actions">
+        <button class="footer-btn" id="import-btn" title="从 JSON 文件导入待办">导入</button>
+        <button class="footer-btn" id="export-btn" title="导出待办为 JSON 文件">导出</button>
+        <button id="clear-done">清除已完成</button>
+      </div>
     </div>
   </div>
 
