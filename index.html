@@ -130,6 +130,16 @@
       color: #aaa;
     }
 
+    .edit-input {
+      flex: 1;
+      padding: 6px 10px;
+      font-size: 15px;
+      border: 2px solid #667eea;
+      border-radius: 6px;
+      outline: none;
+      font-family: inherit;
+    }
+
     .delete-btn {
       border: none;
       background: none;
@@ -255,6 +265,41 @@
         const span = document.createElement("span");
         span.className = "todo-text";
         span.textContent = todo.text;
+
+        span.addEventListener("dblclick", function () {
+          const editInput = document.createElement("input");
+          editInput.type = "text";
+          editInput.value = todo.text;
+          editInput.className = "edit-input";
+          editInput.maxLength = 100;
+
+          li.replaceChild(editInput, span);
+          editInput.focus();
+          editInput.select();
+
+          let canceled = false;
+
+          editInput.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              editInput.blur();
+            } else if (e.key === "Escape") {
+              canceled = true;
+              editInput.blur();
+            }
+          });
+
+          editInput.addEventListener("blur", function () {
+            if (!canceled) {
+              const newText = editInput.value.trim();
+              if (newText) {
+                todo.text = newText;
+                save();
+              }
+            }
+            render();
+          });
+        });
 
         const del = document.createElement("button");
         del.className = "delete-btn";
