@@ -42,10 +42,12 @@
       display: flex;
       gap: 8px;
       margin-bottom: 18px;
+      flex-wrap: wrap;
+      align-items: center;
     }
 
     #todo-input {
-      flex: 1;
+      flex: 1 1 auto;
       min-width: 0;
       padding: 10px 14px;
       font-size: 15px;
@@ -59,24 +61,12 @@
       border-color: #667eea;
     }
 
-    #deadline-input {
-      padding: 10px 8px;
-      font-size: 13px;
-      border: 2px solid #e2e2e2;
-      border-radius: 8px;
-      outline: none;
-      color: #666;
-      font-family: inherit;
-      transition: border-color 0.2s;
-    }
-
-    #deadline-input:focus {
-      border-color: #667eea;
-    }
-
     #priority-input {
-      padding: 10px 6px;
+      flex: 0 0 60px;
+      width: 60px;
+      padding: 10px 4px;
       font-size: 13px;
+      text-align: center;
       border: 2px solid #e2e2e2;
       border-radius: 8px;
       outline: none;
@@ -91,6 +81,23 @@
       border-color: #667eea;
     }
 
+    #deadline-input {
+      flex: 0 0 150px;
+      width: 150px;
+      padding: 10px 8px;
+      font-size: 13px;
+      border: 2px solid #e2e2e2;
+      border-radius: 8px;
+      outline: none;
+      color: #666;
+      font-family: inherit;
+      transition: border-color 0.2s;
+    }
+
+    #deadline-input:focus {
+      border-color: #667eea;
+    }
+
     .btn {
       padding: 10px 18px;
       font-size: 15px;
@@ -99,6 +106,7 @@
       cursor: pointer;
       color: #fff;
       background: #667eea;
+      flex-shrink: 0;
       transition: opacity 0.2s;
     }
 
@@ -367,6 +375,21 @@
       border-color: #667eea;
       color: #fff;
     }
+    .footer-actions {
+      display: flex;
+      gap: 12px;
+    }
+
+    .footer-btn {
+      border: none;
+      background: none;
+      color: #999;
+      font-size: 13px;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+
+    .footer-btn:hover { color: #667eea; }
   </style>
 </head>
 <body>
@@ -410,8 +433,13 @@
 
     <div class="footer">
       <span id="count">共 0 项，未完成 0 项</span>
-      <button id="clear-done">清除已完成</button>
+      <div class="footer-actions">
+        <button class="footer-btn" id="import-btn" title="从 JSON 文件导入待办">导入</button>
+        <button class="footer-btn" id="export-btn" title="导出待办为 JSON 文件">导出</button>
+        <button id="clear-done">清除已完成</button>
+      </div>
     </div>
+    <input type="file" id="import-file" accept=".json,application/json" style="display:none">
   </div>
 
   <script>
@@ -771,6 +799,95 @@
       todos = left;
       save();
       render();
+    });
+
+    // ========== 导入 / 导出 ==========
+
+    // 导出：将当前待办列表下载为 JSON 文件
+    document.getElementById("export-btn").addEventListener("click", function () {
+      if (todos.length === 0) {
+        alert("暂无待办可导出。");
+        return;
+      }
+      const data = JSON.stringify(todos, null, 2);
+      const blob = new Blob([data], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "待办清单_" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    const importFile = document.getElementById("import-file");
+
+    // 校验：每项应为对象且至少包含 text 字段
+    function isTodoItem(it) {
+      return it && typeof it === "object" && typeof it.text === "string";
+    }
+
+    importFile.addEventListener("change", function () {
+      const file = importFile.files && importFile.files[0];
+      importFile.value = ""; // 允许重复选择同一文件
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onerror = function () {
+        alert("文件读取失败，请重试。");
+      };
+      reader.onload = function () {
+        let parsed;
+        try {
+          parsed = JSON.parse(reader.result);
+        } catch (e) {
+          alert("文件不是有效的 JSON，导入失败。");
+          return;
+        }
+
+        if (!Array.isArray(parsed)) {
+          alert("文件格式错误：应为待办数组。");
+          return;
+        }
+
+        const valid = parsed.filter(isTodoItem).map(function (t) {
+          // 归一化字段，保留已有属性，缺失的给默认值
+          return {
+            text: t.text,
+            done: !!t.done,
+            priority: ["high", "medium", "low"].indexOf(t.priority) !== -1 ? t.priority : "medium",
+            deadline: t.deadline || undefined
+          };
+        });
+
+        if (valid.length === 0) {
+          alert("未找到有效的待办项，导入失败。");
+          return;
+        }
+
+        const skipped = parsed.length - valid.length;
+        const tip = skipped > 0 ? "（已跳过 " + skipped + " 条无效数据）" : "";
+        const merge = confirm(
+          "共识别到 " + valid.length + " 条待办" + tip + "。\n\n" +
+          "点击「确定」合并到现有列表（追加），\n" +
+          "点击「取消」覆盖当前所有待办。"
+        );
+
+        if (merge) {
+          todos = todos.concat(valid);
+        } else {
+          todos = valid;
+        }
+        save();
+        render();
+        alert("导入成功，共 " + valid.length + " 条。");
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById("import-btn").addEventListener("click", function () {
+      importFile.click();
     });
 
     const sortBtn = document.getElementById("sort-btn");
