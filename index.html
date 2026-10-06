@@ -155,6 +155,37 @@
       flex-shrink: 0;
     }
 
+    .todo-deadline.overdue {
+      color: #e74c3c;
+      background: #fdecea;
+    }
+
+    .reminder-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #fdecea;
+      border: 1px solid #f5c6cb;
+      color: #c0392b;
+      font-size: 13px;
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+    }
+
+    .reminder-banner.show { display: flex; }
+
+    #reminder-close {
+      border: none;
+      background: none;
+      color: #c0392b;
+      font-size: 16px;
+      cursor: pointer;
+      padding: 0 4px;
+      flex-shrink: 0;
+    }
+
     .edit-input {
       flex: 1;
       padding: 6px 10px;
@@ -218,6 +249,11 @@
       <button class="btn" id="add-btn">添加</button>
     </div>
 
+    <div class="reminder-banner" id="reminder-banner">
+      <span id="reminder-text"></span>
+      <button id="reminder-close" title="关闭">×</button>
+    </div>
+
     <div class="filter-bar">
       <button class="filter-btn active" data-filter="all">全部</button>
       <button class="filter-btn" data-filter="active">进行中</button>
@@ -255,6 +291,31 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
     }
 
+    // 过期判断：有截止时间、未完成、且截止时间已过
+    function isOverdue(todo) {
+      return !todo.done && todo.deadline && new Date(todo.deadline).getTime() < Date.now();
+    }
+
+    let reminderDismissed = false;
+
+    function updateReminder() {
+      const overdueCount = todos.filter(isOverdue).length;
+      const banner = document.getElementById("reminder-banner");
+      if (overdueCount > 0 && !reminderDismissed) {
+        document.getElementById("reminder-text").textContent =
+          "提醒：有 " + overdueCount + " 项待办已超过截止时间！";
+        banner.classList.add("show");
+      } else {
+        banner.classList.remove("show");
+      }
+      if (overdueCount === 0) reminderDismissed = false;
+    }
+
+    document.getElementById("reminder-close").addEventListener("click", function () {
+      reminderDismissed = true;
+      updateReminder();
+    });
+
     function getFiltered() {
       if (currentFilter === "active") return todos.filter(function (t) { return !t.done; });
       if (currentFilter === "done") return todos.filter(function (t) { return t.done; });
@@ -262,6 +323,7 @@
     }
 
     function render() {
+      updateReminder();
       const doneCount = todos.filter(function (t) { return t.done; }).length;
       count.textContent = "共 " + todos.length + " 项，未完成 " + (todos.length - doneCount) + " 项";
 
@@ -342,7 +404,7 @@
         li.appendChild(span);
         if (todo.deadline) {
           const deadlineTag = document.createElement("span");
-          deadlineTag.className = "todo-deadline";
+          deadlineTag.className = "todo-deadline" + (isOverdue(todo) ? " overdue" : "");
           deadlineTag.textContent = "截止 " + todo.deadline.replace("T", " ");
           li.appendChild(deadlineTag);
         }
@@ -392,6 +454,8 @@
     });
 
     render();
+    // 每 30 秒检查一次过期状态，提醒与标红随时间自动更新
+    setInterval(render, 30000);
   </script>
 </body>
 </html>
